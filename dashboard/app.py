@@ -8,7 +8,11 @@ import streamlit as st
 
 st.set_page_config(page_title="Synthetic Data Studio", page_icon="🧪", layout="wide")
 
-API_URL = os.getenv("API_URL", "http://127.0.0.1:8000").rstrip("/")
+try:
+    API_URL = st.secrets["API_URL"]
+except Exception:
+    API_URL = os.getenv("API_URL", "https://synthetic-data-generation-gan-ctgan.onrender.com")
+API_URL = API_URL.rstrip("/")
 REAL_DATA = pd.read_csv("data/processed_data.csv")
 
 try:
@@ -42,9 +46,9 @@ main h1 span, main h2 span, main h3 span { color: #10233a !important; opacity: 1
 div[data-testid="stAppViewBlockContainer"] h1,
 div[data-testid="stAppViewBlockContainer"] h2,
 div[data-testid="stAppViewBlockContainer"] h3 { color: #10233a !important; }
-[data-testid="stMetric"] { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; box-shadow: 0 6px 18px rgba(31,45,61,.055); }
-[data-testid="stMetricLabel"] { color: #526176 !important; font-size: .82rem; font-weight: 700; }
-[data-testid="stMetricValue"] { color: #10233a !important; font-size: 1.75rem; }
+[data-testid="stMetric"] { min-height: 118px; background: #ffffff; border: 1px solid #e4eaf2; border-radius: 14px; padding: 16px 18px; }
+[data-testid="stMetricLabel"] { white-space: normal; }
+[data-testid="stMetricValue"] { overflow-wrap: normal; white-space: nowrap; font-size: clamp(1.35rem, 2vw, 1.75rem) !important; }
 [data-testid="stMarkdownContainer"] p,
 [data-testid="stMarkdownContainer"] li,
 [data-testid="stMarkdownContainer"] span { color: #334155 !important; opacity: 1 !important; }
@@ -75,6 +79,9 @@ div[data-testid="stAppViewBlockContainer"] h3 { color: #10233a !important; }
 [data-testid="stMain"] [data-testid="stAlert"] p,
 [data-testid="stMain"] [data-testid="stAlert"] span { color: #334155 !important; }
 [data-testid="stMain"] [data-testid="stAlert"] { background: #ffffff !important; }
+.platform-card { min-height: 96px; background: #ffffff; border: 1px solid #dde6f1; border-left: 4px solid #315efb; border-radius: 12px; padding: 20px; color: #334155 !important; box-shadow: 0 5px 16px rgba(31,45,61,.05); margin-bottom: 14px; }
+.platform-card.success { border-left-color: #16866d; }
+.platform-card p { margin: 0; color: #334155 !important; font-weight: 650; line-height: 1.55; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -131,11 +138,11 @@ if section == "Dashboard":
     st.subheader("Platform overview")
     left, right = st.columns(2)
     with left:
-        st.info("Generate records using CTGAN or a custom PyTorch GAN.")
-        st.info("Evaluate statistical fidelity, machine-learning utility, and privacy risk.")
+        st.markdown("<div class='platform-card'><p>Generate records using CTGAN or a custom PyTorch GAN.</p></div>", unsafe_allow_html=True)
+        st.markdown("<div class='platform-card'><p>Evaluate statistical fidelity, machine-learning utility, and privacy risk.</p></div>", unsafe_allow_html=True)
     with right:
-        st.success("Conditional constraints and privacy masking are available.")
-        st.success("Experiments and HTML quality reports can be saved and reviewed.")
+        st.markdown("<div class='platform-card success'><p>Conditional constraints and privacy masking are available.</p></div>", unsafe_allow_html=True)
+        st.markdown("<div class='platform-card success'><p>Experiments and HTML quality reports can be saved and reviewed.</p></div>", unsafe_allow_html=True)
 
     st.subheader("Dataset preview")
     st.dataframe(REAL_DATA.head(25), use_container_width=True, hide_index=True)
@@ -352,15 +359,9 @@ main [data-testid="stCaptionContainer"] { color: #475569 !important; }
 div[data-testid="stAppViewBlockContainer"] h1,
 div[data-testid="stAppViewBlockContainer"] h2,
 div[data-testid="stAppViewBlockContainer"] h3 { color: #10233a !important; }
-[data-testid="stMetric"] {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    padding: 18px 20px;
-    box-shadow: 0 6px 18px rgba(31,45,61,.055);
-}
-[data-testid="stMetricLabel"] { color: #526176 !important; font-size: .82rem; font-weight: 700; }
-[data-testid="stMetricValue"] { color: #10233a !important; font-size: 1.75rem; }
+[data-testid="stMetric"] { min-height: 118px; background: #ffffff; border: 1px solid #e4eaf2; border-radius: 14px; padding: 16px 18px; }
+[data-testid="stMetricLabel"] { white-space: normal; }
+[data-testid="stMetricValue"] { overflow-wrap: normal; white-space: nowrap; font-size: clamp(1.35rem, 2vw, 1.75rem) !important; }
 [data-testid="stMarkdownContainer"] p,
 [data-testid="stMarkdownContainer"] li,
 [data-testid="stMarkdownContainer"] span { color: #334155 !important; opacity: 1 !important; }
@@ -391,5 +392,8 @@ div[data-testid="stAppViewBlockContainer"] h3 { color: #10233a !important; }
 [data-testid="stMain"] [data-testid="stAlert"] p,
 [data-testid="stMain"] [data-testid="stAlert"] span { color: #334155 !important; }
 [data-testid="stMain"] [data-testid="stAlert"] { background: #ffffff !important; }
+.platform-card { min-height: 96px; background: #ffffff; border: 1px solid #dde6f1; border-left: 4px solid #315efb; border-radius: 12px; padding: 20px; color: #334155 !important; box-shadow: 0 5px 16px rgba(31,45,61,.05); margin-bottom: 14px; }
+.platform-card.success { border-left-color: #16866d; }
+.platform-card p { margin: 0; color: #334155 !important; font-weight: 650; line-height: 1.55; }
 </style>
 """, unsafe_allow_html=True)
