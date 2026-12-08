@@ -117,7 +117,7 @@ with st.sidebar:
     st.caption("Enterprise workspace")
     st.header("Navigation")
     section = st.radio("Go to", [
-        "Dashboard", "Dataset Overview", "Data Upload", "Generate Data",
+        "Dashboard", "Domain Studio", "Dataset Overview", "Data Upload", "Generate Data",
         "Conditional Generation", "Model Comparison", "Privacy Analysis",
         "Visualization Studio", "Data Quality", "Evaluation Report",
         "Experiment History", "API Playground",
@@ -416,6 +416,49 @@ elif section == "API Playground":
     st.code("POST " + API_URL + "/generate\n{\"n\": 500, \"model\": \"ctgan\"}", language="http")
     st.code("GET " + API_URL + "/evaluate?model=ctgan&n=500", language="http")
     st.link_button("Open Swagger documentation", API_URL + "/docs")
+
+elif section == "Domain Studio":
+    st.subheader("Generate domain-specific synthetic data")
+    domains = ["Finance", "Insurance", "Healthcare", "HR", "Retail", "Education"]
+    domain = st.selectbox("Industry domain", domains)
+    count = st.slider("Records", 10, 5000, 500)
+    seed = st.number_input("Optional reproducible seed", min_value=0, value=42, step=1)
+
+    descriptions = {
+        "Finance": "Credit score, income, debt ratio, loan and fraud indicators.",
+        "Insurance": "Policies, premiums, coverage, claims, renewal and fraud indicators.",
+        "Healthcare": "Patient demographics, diagnoses, visits, treatment costs and readmission risk.",
+        "HR": "Employees, salary, performance, attendance, training and attrition.",
+        "Retail": "Transactions, products, revenue, discounts, ratings and returns.",
+        "Education": "Students, courses, attendance, grades, fees and dropout risk.",
+    }
+    st.info(descriptions[domain])
+
+    if st.button("Generate domain data", type="primary"):
+        try:
+            if API_MODE == "full":
+                response = requests.post(f"{API_URL}/domains/generate", json={"domain": domain, "n": count, "seed": int(seed)}, timeout=120)
+                response.raise_for_status()
+                result = response.json()
+                domain_df = pd.DataFrame(result["data"])
+            else:
+                from domain_generator import generate_domain
+                domain_df = generate_domain(domain, count, int(seed))
+            st.session_state["domain_data"] = domain_df
+            st.session_state["domain_name"] = domain
+            st.success(f"Generated {len(domain_df):,} realistic {domain.lower()} records")
+        except Exception as exc:
+            st.error(str(exc))
+
+    if "domain_data" in st.session_state:
+        domain_df = st.session_state["domain_data"]
+        st.dataframe(domain_df, use_container_width=True, hide_index=True)
+        st.download_button("Download domain CSV", domain_df.to_csv(index=False).encode("utf-8"), f"{st.session_state.get('domain_name','domain').lower()}_synthetic.csv", "text/csv")
+        numeric_df = domain_df.select_dtypes(include="number")
+        if numeric_df.shape[1] >= 2:
+            fig, ax = plt.subplots(figsize=(9, 4))
+            sns.heatmap(numeric_df.corr(), annot=True, fmt=".2f", cmap="coolwarm", ax=ax)
+            st.pyplot(fig)
 
 st.markdown("""
 <style>

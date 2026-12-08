@@ -67,6 +67,12 @@ class ExperimentRequest(BaseModel):
     parameters: dict[str, object] = {}
 
 
+class DomainGenerateRequest(BaseModel):
+    domain: str = Field(default="Finance", pattern="^(Finance|Insurance|Healthcare|HR|Retail|Education)$")
+    n: int = Field(default=100, ge=1, le=10000)
+    seed: int | None = Field(default=None, ge=0)
+
+
 def generate_synthetic(model_name: str, n: int) -> pd.DataFrame:
     if model_name not in models:
         raise HTTPException(status_code=503, detail="Model is still loading")
@@ -268,3 +274,27 @@ def html_report(model: str = "ctgan", n: int = 500):
     rows = "".join(f"<tr><td>{key}</td><td>{value}</td></tr>" for key, value in report.items() if not isinstance(value, dict))
     html = f"<html><body><h1>Synthetic Data Quality Report</h1><h2>Model: {model}</h2><table border='1'>{rows}</table></body></html>"
     return {"filename": "synthetic_data_report.html", "content": html}
+
+
+@app.get("/domains")
+def list_domains():
+    from domain_generator import get_domains
+    return {"domains": get_domains()}
+
+
+@app.post("/domains/generate")
+def generate_domain_data(request: DomainGenerateRequest):
+    from domain_generator import generate_domain
+    try:
+        synthetic = generate_domain(request.domain, request.n, request.seed)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    record = {
+        "name": f"{request.domain} generation {len(experiments) + 1}",
+        "model": "domain-template",
+        "parameters": {"domain": request.domain, "n": request.n, "seed": request.seed},
+        "rows": len(synthetic),
+        "created_at": datetime.now().isoformat(),
+    }
+    experiments.append(record)
+    return {"domain": request.domain, "count": len(synthetic), "data": synthetic.to_dict(orient="records")}
