@@ -11,10 +11,13 @@ def train_ctgan(df):
     if os.path.exists(MODEL_PATH):
         print("✅ Loading saved CTGAN model...")
 
-        with open(MODEL_PATH, "rb") as f:
-            model = pickle.load(f)
-
-        return model
+        try:
+            with open(MODEL_PATH, "rb") as f:
+                model = pickle.load(f)
+            return model
+        except Exception as exc:
+            print(f"⚠️ Saved CTGAN model could not be loaded: {exc}")
+            print("🚀 Retraining CTGAN model...")
 
     # Otherwise train new model
     print("🚀 Training new CTGAN model...")

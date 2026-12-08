@@ -107,3 +107,90 @@ Conditional GAN for labeled data generation
 Differential privacy integration
 API deployment using FastAPI
 Real-time synthetic data generation
+
+
+## Complete Platform Features
+
+### Dataset management
+- Dataset overview, schema, descriptive statistics, missing values, and duplicate rows
+- CSV upload with validation and automatic dataset replacement
+- Automated data-quality checks
+- Dataset preview and memory usage
+
+### Synthetic generation
+- CTGAN and custom PyTorch tabular GAN support
+- Configurable row counts and model selection
+- Conditional generation using exact values and numeric constraints
+- CSV download for generated datasets
+
+### Evaluation and visualization
+- Statistical similarity: KS, mean, and correlation similarity
+- Train-on-synthetic, test-on-real utility evaluation
+- Real-versus-synthetic distribution plots
+- Correlation and model-comparison charts
+- Overall quality score and JSON reports
+
+### Privacy
+- Duplicate-record rate
+- Nearest-neighbor distance
+- Privacy score
+- Mask, drop, and jitter protection modes
+
+### Platform capabilities
+- Multi-section Streamlit dashboard
+- Model comparison
+- Experiment history
+- API documentation playground
+- HTML and JSON report endpoints
+- Docker deployment and GitHub Actions testing
+
+## API Endpoints
+
+| Endpoint | Method | Purpose |
+|---|---|---|
+| `/health` | GET | Service and dataset status |
+| `/dataset/overview` | GET | Schema, preview, missing values, and statistics |
+| `/dataset/quality` | GET | Automated data-quality checks |
+| `/dataset/upload` | POST | Upload a replacement CSV dataset |
+| `/models` | GET | Available synthetic-data models |
+| `/generate` | POST/GET | Generate synthetic records |
+| `/generate/conditional` | POST | Generate records with conditions and constraints |
+| `/privacy/analyze` | POST | Analyze disclosure and duplicate risk |
+| `/privacy/mask` | POST | Mask, drop, or jitter sensitive columns |
+| `/evaluate` | GET | Calculate quality, utility, and privacy metrics |
+| `/compare` | GET | Compare CTGAN and custom GAN |
+| `/experiments` | GET/POST | View or create experiments |
+| `/report/html` | GET | Generate an HTML quality report |
+
+Example:
+
+```json
+POST /generate
+{"n": 500, "model": "ctgan"}
+```
+
+## Run Locally
+
+```bash
+pip install -r requirements.txt
+py -3.11 -m uvicorn api.app:app --host 127.0.0.1 --port 8000
+```
+
+In a second terminal:
+
+```bash
+set API_URL=http://127.0.0.1:8000
+py -3.11 -m streamlit run dashboard/app.py --server.address 127.0.0.1 --server.port 8501
+```
+
+Open:
+- Dashboard: `http://127.0.0.1:8501`
+- API: `http://127.0.0.1:8000`
+- Swagger: `http://127.0.0.1:8000/docs`
+
+## Run with Docker
+
+```bash
+docker build -t synthetic-data-studio .
+docker run -p 8000:8000 synthetic-data-studio
+```
