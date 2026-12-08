@@ -6,6 +6,12 @@ import requests
 import seaborn as sns
 import streamlit as st
 
+try:
+    from evaluation.metrics import evaluate_data, privacy_metrics
+except Exception:
+    evaluate_data = None
+    privacy_metrics = None
+
 st.set_page_config(page_title="Synthetic Data Studio", page_icon="🧪", layout="wide")
 
 try:
@@ -16,11 +22,20 @@ API_URL = API_URL.rstrip("/")
 REAL_DATA = pd.read_csv("data/processed_data.csv")
 
 try:
-    health = requests.get(f"{API_URL}/health", timeout=5).json()
-    api_status = True
+    health_response = requests.get(f"{API_URL}/health", timeout=5)
+    if health_response.ok:
+        health = health_response.json()
+        api_status = True
+        API_MODE = "full"
+    else:
+        root_response = requests.get(f"{API_URL}/", timeout=5)
+        api_status = root_response.ok
+        API_MODE = "legacy"
+        health = {"rows": len(REAL_DATA), "columns": list(REAL_DATA.columns)}
 except Exception:
     health = {}
     api_status = False
+    API_MODE = "offline"
 
 st.markdown("""
 <style>
@@ -127,6 +142,31 @@ def post_json(path, payload=None, timeout=120):
     return response.json()
 
 
+def generate_compat(count: int, model: str) -> pd.DataFrame:
+    if API_MODE == "legacy":
+        response = requests.get(f"{API_URL}/generate?n={count}", timeout=120)
+        response.raise_for_status()
+        payload = response.json()
+        if isinstance(payload, list):
+            return pd.DataFrame(payload)
+        if isinstance(payload, dict) and "data" in payload:
+            return pd.DataFrame(payload["data"])
+    else:
+        payload = post_json("/generate", {"n": count, "model": model})
+        return pd.DataFrame(payload.get("data", payload))
+
+
+def evaluate_compat(synthetic: pd.DataFrame, model: str, target=None) -> dict:
+    try:
+        if target:
+            return get_json(f"/evaluate?model={model}&n={len(synthetic)}&target={target}")
+        return get_json(f"/evaluate?model={model}&n={len(synthetic)}")
+    except Exception:
+        if evaluate_data:
+            return {"model": model, "evaluation": evaluate_data(REAL_DATA, synthetic, target)}
+        return {"model": model, "evaluation": {"quality_score": 0.0, "note": "Evaluation service unavailable"}}
+
+
 if section == "Dashboard":
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Source rows", f"{len(REAL_DATA):,}")
@@ -150,39 +190,50 @@ if section == "Dashboard":
 elif section == "Dataset Overview":
     try:
         overview = get_json("/dataset/overview", 30)
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Rows", overview["rows"])
-        c2.metric("Columns", overview["columns"])
-        c3.metric("Duplicate rows", overview["duplicate_rows"])
-        c4.metric("Memory", f"{overview['memory_mb']} MB")
+    except Exception:
+        missing = REAL_DATA.isna().sum()
+        overview = {
+            "rows": len(REAL_DATA), "columns": len(REAL_DATA.columns),
+            "duplicate_rows": int(REAL_DATA.duplicated().sum()),
+            "memory_mb": round(REAL_DATA.memory_usage(deep=True).sum() / 1024 / 1024, 3),
+            "dtypes": {k: str(v) for k, v in REAL_DATA.dtypes.items()},
+            "missing_values": missing[missing > 0].to_dict(),
+            "preview": REAL_DATA.head(20).to_dict(orient="records"),
+            "statistics": REAL_DATA.describe(include="all").replace(float("nan"), None).to_dict(),
+        }
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Rows", overview["rows"])
+    c2.metric("Columns", overview["columns"])
+    c3.metric("Duplicate rows", overview["duplicate_rows"])
+    c4.metric("Memory", f"{overview['memory_mb']} MB")
 
-        tab1, tab2, tab3 = st.tabs(["Preview", "Schema", "Statistics"])
-        with tab1:
-            st.dataframe(pd.DataFrame(overview["preview"]), use_container_width=True, hide_index=True)
-        with tab2:
-            schema = pd.DataFrame({"Column": overview["dtypes"].keys(), "Data type": overview["dtypes"].values()})
-            st.dataframe(schema, hide_index=True, use_container_width=True)
-            st.write("Missing values", overview["missing_values"])
-        with tab3:
-            st.dataframe(pd.DataFrame(overview["statistics"]), use_container_width=True)
-    except Exception as exc:
-        st.error(str(exc))
+    tab1, tab2, tab3 = st.tabs(["Preview", "Schema", "Statistics"])
+    with tab1:
+        st.dataframe(pd.DataFrame(overview["preview"]), use_container_width=True, hide_index=True)
+    with tab2:
+        schema = pd.DataFrame({"Column": overview["dtypes"].keys(), "Data type": overview["dtypes"].values()})
+        st.dataframe(schema, hide_index=True, use_container_width=True)
+        st.write("Missing values", overview["missing_values"])
+    with tab3:
+        st.dataframe(pd.DataFrame(overview["statistics"]), use_container_width=True)
 
 elif section == "Data Upload":
     st.subheader("Upload a CSV dataset")
     uploaded = st.file_uploader("Choose CSV", type=["csv"])
     if uploaded:
-        st.caption(f"Selected: {uploaded.name} ({uploaded.size:,} bytes)")
         preview = pd.read_csv(uploaded)
         st.dataframe(preview.head(20), use_container_width=True, hide_index=True)
         if st.button("Use this dataset", type="primary"):
-            uploaded.seek(0)
-            response = requests.post(f"{API_URL}/dataset/upload", files={"file": (uploaded.name, uploaded, "text/csv")}, timeout=120)
-            if response.ok:
-                st.success(f"Uploaded {response.json()['rows']} rows")
-                st.rerun()
+            if API_MODE == "full":
+                uploaded.seek(0)
+                response = requests.post(f"{API_URL}/dataset/upload", files={"file": (uploaded.name, uploaded, "text/csv")}, timeout=120)
+                if response.ok:
+                    st.success(f"Uploaded {response.json()['rows']} rows")
+                    st.rerun()
+                else:
+                    st.error(response.text)
             else:
-                st.error(response.text)
+                st.warning("Dataset upload requires the upgraded live API. Local preview is available, but live server deployment must be updated.")
 
 elif section == "Generate Data":
     model = st.selectbox("Model", ["ctgan", "custom_gan"])
@@ -190,9 +241,12 @@ elif section == "Generate Data":
     target = st.text_input("Optional target column")
     if st.button("Generate", type="primary"):
         with st.spinner("Generating and evaluating..."):
-            result = post_json("/generate", {"n": count, "model": model})
-            synthetic = pd.DataFrame(result["data"])
-            evaluation = get_json(f"/evaluate?model={model}&n={count}" + (f"&target={target}" if target else ""))
+            try:
+                synthetic = generate_compat(count, model)
+                evaluation = evaluate_compat(synthetic, model, target or None)
+            except Exception as exc:
+                st.error(f"Generation unavailable: {exc}")
+                st.stop()
         st.session_state["synthetic"] = synthetic
         st.success(f"Generated {len(synthetic)} rows")
 
@@ -214,10 +268,22 @@ elif section == "Conditional Generation":
     if st.button("Generate constrained data", type="primary"):
         conditions = {condition_column: condition_value} if condition_column and condition_value else {}
         constraints = {constraint_column: [float(minimum), float(maximum)]} if constraint_column else {}
-        payload = {"n": count, "model": model, "conditions": conditions, "constraints": constraints}
         try:
-            result = post_json("/generate/conditional", payload)
-            synthetic = pd.DataFrame(result["data"])
+            if API_MODE == "full":
+                payload = {"n": count, "model": model, "conditions": conditions, "constraints": constraints}
+                result = post_json("/generate/conditional", payload)
+                synthetic = pd.DataFrame(result["data"])
+            else:
+                synthetic = generate_compat(max(count * 5, count), model)
+                for column, value in conditions.items():
+                    if column not in synthetic.columns:
+                        raise ValueError(f"Unknown column: {column}")
+                    synthetic = synthetic[synthetic[column].astype(str) == str(value)]
+                for column, bounds in constraints.items():
+                    if column not in synthetic.columns:
+                        raise ValueError(f"Unknown constraint column: {column}")
+                    synthetic = synthetic[(synthetic[column] >= bounds[0]) & (synthetic[column] <= bounds[1])]
+                synthetic = synthetic.head(count)
             st.dataframe(synthetic, use_container_width=True, hide_index=True)
             st.download_button("Download constrained CSV", synthetic.to_csv(index=False).encode(), "constrained_synthetic.csv", "text/csv")
         except Exception as exc:
@@ -228,13 +294,19 @@ elif section == "Model Comparison":
     count = st.slider("Evaluation rows", 10, 2000, 500)
     if st.button("Run comparison", type="primary"):
         try:
-            result = get_json(f"/compare?n={count}", 300)
-            rows = []
-            for name, metrics in result["comparison"].items():
-                if "error" not in metrics:
-                    rows.append({"Model": name, "Quality": metrics["quality_score"],
-                                 "KS similarity": metrics["ks_similarity"], "Privacy": metrics["privacy_score"],
-                                 "Duplicate rate": metrics["duplicate_rate"]})
+            if API_MODE == "full":
+                result = get_json(f"/compare?n={count}", 300)
+                rows = []
+                for name, metrics in result["comparison"].items():
+                    if "error" not in metrics:
+                        rows.append({"Model": name, "Quality": metrics["quality_score"], "KS similarity": metrics["ks_similarity"], "Privacy": metrics["privacy_score"], "Duplicate rate": metrics["duplicate_rate"]})
+            else:
+                synthetic = generate_compat(count, "ctgan")
+                if evaluate_data:
+                    metrics = evaluate_data(REAL_DATA, synthetic)
+                    rows = [{"Model": "ctgan (live)", "Quality": metrics["quality_score"], "KS similarity": metrics["ks_similarity"], "Privacy": metrics["privacy_score"], "Duplicate rate": metrics["duplicate_rate"]}]
+                else:
+                    rows = []
             if rows:
                 comparison = pd.DataFrame(rows)
                 st.dataframe(comparison, use_container_width=True, hide_index=True)
@@ -242,6 +314,8 @@ elif section == "Model Comparison":
                 sns.barplot(data=comparison, x="Model", y="Quality", hue="Model", ax=ax)
                 st.pyplot(fig)
                 st.download_button("Download comparison CSV", comparison.to_csv(index=False).encode(), "model_comparison.csv", "text/csv")
+            else:
+                st.info("Full model comparison is not available in the legacy live API")
         except Exception as exc:
             st.error(str(exc))
 
@@ -250,7 +324,14 @@ elif section == "Privacy Analysis":
     count = st.slider("Synthetic records", 10, 2000, 500)
     if st.button("Analyze privacy", type="primary"):
         try:
-            metrics = post_json("/privacy/analyze", {"n": count})
+            if API_MODE == "full":
+                metrics = post_json("/privacy/analyze", {"n": count})
+            else:
+                synthetic = generate_compat(count, "ctgan")
+                if privacy_metrics:
+                    metrics = privacy_metrics(REAL_DATA, synthetic)
+                else:
+                    raise RuntimeError("Privacy metrics service is unavailable")
             c1, c2, c3 = st.columns(3)
             c1.metric("Privacy score", f"{metrics['privacy_score']:.3f}")
             c2.metric("Duplicate rate", f"{metrics['duplicate_rate']:.2%}")
@@ -279,39 +360,55 @@ elif section == "Visualization Studio":
         st.pyplot(fig)
 
 elif section == "Data Quality":
-    try:
-        quality = get_json("/dataset/quality", 30)
+    if API_MODE == "full":
+        try:
+            quality = get_json("/dataset/quality", 30)
+        except Exception as exc:
+            st.error(str(exc))
+            quality = None
+    else:
+        numeric = REAL_DATA.select_dtypes(include="number")
+        issues = []
+        if REAL_DATA.duplicated().any(): issues.append("Duplicate rows detected")
+        if REAL_DATA.isna().any().any(): issues.append("Missing values detected")
+        if (numeric < 0).any().any(): issues.append("Unexpected negative numeric values detected")
+        quality = {"passed": not issues, "duplicate_rate": float(REAL_DATA.duplicated().mean()), "missing_rate": float(REAL_DATA.isna().mean().mean()), "issues": issues}
+    if quality:
         c1, c2, c3 = st.columns(3)
         c1.metric("Status", "Passed" if quality["passed"] else "Issues found")
         c2.metric("Duplicate rate", f"{quality['duplicate_rate']:.2%}")
         c3.metric("Missing rate", f"{quality['missing_rate']:.2%}")
         if quality["issues"]:
-            for issue in quality["issues"]:
-                st.warning(issue)
+            for issue in quality["issues"]: st.warning(issue)
         else:
             st.success("All automated checks passed")
-    except Exception as exc:
-        st.error(str(exc))
 
 elif section == "Evaluation Report":
     model = st.selectbox("Report model", ["ctgan", "custom_gan"])
     count = st.slider("Report rows", 10, 2000, 500)
     if st.button("Create report", type="primary"):
-        report = get_json(f"/evaluate?model={model}&n={count}", 300)
-        st.metric("Overall quality", f"{report['evaluation']['quality_score']:.3f}")
-        st.json(report)
-        st.download_button("Download JSON report", __import__('json').dumps(report, indent=2), "evaluation_report.json", "application/json")
+        try:
+            synthetic = generate_compat(count, model)
+            report = evaluate_compat(synthetic, model)
+            st.metric("Overall quality", f"{report['evaluation'].get('quality_score', 0):.3f}")
+            st.json(report)
+            st.download_button("Download JSON report", __import__('json').dumps(report, indent=2), "evaluation_report.json", "application/json")
+        except Exception as exc:
+            st.error(str(exc))
 
 elif section == "Experiment History":
-    try:
-        experiments = get_json("/experiments", 30)
-        rows = experiments["experiments"]
-        if rows:
-            st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-        else:
-            st.info("No experiments recorded yet")
-    except Exception as exc:
-        st.error(str(exc))
+    if API_MODE == "full":
+        try:
+            result = get_json("/experiments", 30)
+            rows = result["experiments"]
+        except Exception as exc:
+            st.error(str(exc))
+            rows = []
+    else:
+        st.info("Experiment persistence requires the upgraded live API. Generation runs are available in the current session.")
+        rows = []
+    if rows:
+        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
 elif section == "API Playground":
     st.subheader("API request examples")
